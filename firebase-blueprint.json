@@ -1,0 +1,144 @@
+{
+  "entities": {
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A private one-to-one chat thread between a single friend and Zablon.",
+      "type": "object",
+      "properties": {
+        "friendUid": {
+          "type": "string",
+          "description": "The Firebase Auth UID of the friend who owns this private conversation.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "friendName": {
+          "type": "string",
+          "description": "The display name the friend entered on the login screen.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "lastMessageText": {
+          "type": "string",
+          "description": "Preview text of the most recent message in this conversation.",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "lastMessageSender": {
+          "type": "string",
+          "description": "Whether the last message was sent by the friend, Zablon (admin), or none yet.",
+          "enum": ["friend", "admin", "none"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the conversation was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the conversation was last updated."
+        }
+      },
+      "required": [
+        "friendUid",
+        "friendName",
+        "lastMessageText",
+        "lastMessageSender",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A single real-time chat message inside a friend's private conversation with Zablon.",
+      "type": "object",
+      "properties": {
+        "friendUid": {
+          "type": "string",
+          "description": "The Firebase Auth UID of the friend whose conversation this message belongs to.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "The Firebase Auth UID of the user who sent this message.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the sender at the time the message was sent.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "senderRole": {
+          "type": "string",
+          "description": "Role of the sender: friend (left side) or admin/Zablon (right side).",
+          "enum": ["friend", "admin"]
+        },
+        "text": {
+          "type": "string",
+          "description": "The message body text.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was sent."
+        }
+      },
+      "required": [
+        "friendUid",
+        "senderUid",
+        "senderName",
+        "senderRole",
+        "text",
+        "createdAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicit admin allowlist record for Zablon Chat.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified email address of the admin user.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this admin record was added."
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/conversations/{friendUid}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private conversation metadata document keyed by each friend's Firebase UID."
+    },
+    "/conversations/{friendUid}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Subcollection storing real-time messages for a specific friend's private conversation with Zablon."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Optional extra admin allowlist documents managed only by the owner."
+    }
+  }
+}

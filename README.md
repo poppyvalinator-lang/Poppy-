@@ -1,11 +1,84 @@
-<div align="center">
+# Zablon Chat
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A private, real-time one-to-one chat web app built with **React + Vite**, **Express**, and **Firebase Cloud Firestore**.
 
-  <h1>Built with AI Studio</h2>
+## Folder Structure
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+```
+├── .env.example                 # Template for your secret passwords (never commit .env!)
+├── .gitignore                   # Keeps .env, .data/, and node_modules out of Git
+├── firebase-applet-config.json  # Firebase project settings
+├── firebase-blueprint.json      # Data model blueprint for Firestore
+├── firebase.json                # Firebase Hosting & Firestore Rules deployment config
+├── firestore.rules              # Security rules isolating each friend's chat
+├── firestore.rules.test.ts      # Adversarial test cases for Firestore rules
+├── index.html                   # HTML entry point & fonts
+├── package.json                 # Project scripts and dependencies
+├── server.ts                    # Small Express server that verifies passwords from .env
+└── src/
+    ├── App.tsx                  # Main app router (Login vs Friend Chat vs Admin Inbox)
+    ├── firebase.ts              # Firebase initialization and error helper
+    ├── index.css                # Tailwind CSS & typography settings
+    ├── main.tsx                 # React mount point
+    ├── types.ts                 # TypeScript data shapes
+    └── components/
+        ├── AdminDashboard.tsx   # Zablon's friend list + chat view
+        ├── ChatRoom.tsx         # Real-time private chat pane
+        ├── ErrorBoundary.tsx    # Friendly error recovery screen
+        └── LoginScreen.tsx      # Friend & Admin login screen
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## 1. Set Up Passwords in `.env`
 
-</div>
+1. Copy `.env.example` to a new file named `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Open `.env` and fill in your two passwords:
+   ```env
+   FRIEND_PASSWORD=Zablon2026
+   ADMIN_PASSWORD=your-private-admin-password
+   ```
+   *(`.gitignore` already ignores `.env*`, so your passwords will never be uploaded to GitHub.)*
+   If `.env` is empty when you first open the app, Zablon Chat will show a one-time setup screen where you can enter both passwords right in the browser.
+
+## 2. Run Locally
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000` in your browser.
+
+- **Friends** choose **Friend Login**, enter their name and the shared friend password (`FRIEND_PASSWORD`), and connect with Google so their private conversation is locked to their own account.
+- **Zablon (Owner)** chooses **Zablon (Admin)**, enters `ADMIN_PASSWORD`, and signs in with the owner Google account (`kirimisavlon@gmail.com`) to see every friend's conversation.
+
+## 3. Deploy Firestore Security Rules
+
+1. Install the Firebase CLI if you do not have it yet:
+   ```bash
+   npm install -g firebase-tools
+   ```
+2. Log in and select your Firebase project:
+   ```bash
+   firebase login
+   firebase use <your-firebase-project-id>
+   ```
+3. Deploy your security rules:
+   ```bash
+   firebase deploy --only firestore:rules
+   ```
+
+## 4. Deploy for Free Using Firebase Hosting
+
+1. Build the frontend bundle:
+   ```bash
+   npm run build
+   ```
+2. Deploy to Firebase Hosting (free Spark plan):
+   ```bash
+   firebase deploy --only hosting
+   ```
+
+> **Note about password verification on static hosting:** Firebase Hosting's free Spark plan serves static files (`dist/`) without running `server.ts`. To verify `FRIEND_PASSWORD` and `ADMIN_PASSWORD` on a server in production, run `npm run build && npm start` on a Node.js host (or move the `/api/auth/*` routes into a Firebase Cloud Function).

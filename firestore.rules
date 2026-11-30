@@ -1,0 +1,241 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety rule: block all reads and writes unless explicitly permitted below.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+
+    // Makes sure document IDs only contain safe characters and reasonable length.
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Shortcut to the new data being written by the user.
+    function incoming() {
+      return request.resource.data;
+    }
+
+    // Shortcut to the existing data already saved in Firestore.
+    function existing() {
+      return resource.data;
+    }
+
+    // True when the user has logged in with Firebase Auth.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // True when the user is signed in with a verified email address.
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Checks if the signed-in user is Zablon (the owner/admin) by verified email.
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'kirimisavlon@gmail.com';
+    }
+
+    // Full admin check for single-document reads and writes.
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // True if the signed-in user owns this friend conversation ID.
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    // Checks that a Conversation document has only the expected fields and valid types.
+    function isValidConversation(data, friendUid) {
+      return data.keys().hasAll([
+          'friendUid',
+          'friendName',
+          'lastMessageText',
+          'lastMessageSender',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'friendUid',
+          'friendName',
+          'lastMessageText',
+          'lastMessageSender',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.friendUid)
+        && data.friendUid == friendUid
+        && data.friendName is string
+        && data.friendName.size() >= 1
+        && data.friendName.size() <= 60
+        && data.lastMessageText is string
+        && data.lastMessageText.size() >= 0
+        && data.lastMessageText.size() <= 200
+        && data.lastMessageSender in ['friend', 'admin', 'none']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Checks that a Message document has only the expected fields and valid types.
+    function isValidMessage(data, friendUid) {
+      return data.keys().hasAll([
+          'friendUid',
+          'senderUid',
+          'senderName',
+          'senderRole',
+          'text',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'friendUid',
+          'senderUid',
+          'senderName',
+          'senderRole',
+          'text',
+          'createdAt'
+        ])
+        && isValidId(data.friendUid)
+        && data.friendUid == friendUid
+        && isValidId(data.senderUid)
+        && data.senderUid == request.auth.uid
+        && data.senderName is string
+        && data.senderName.size() >= 1
+        && data.senderName.size() <= 60
+        && data.senderRole in ['friend', 'admin']
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 2000
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // Checks that an AdminUser document is valid.
+    function isValidAdminUser(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == adminUid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 120
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules: /conversations/{friendUid}
+    // Each friend gets one private conversation document keyed by their UID.
+    // -------------------------------------------------------------------------
+
+    match /conversations/{friendUid} {
+      // A friend can read only their own conversation; Zablon can read any friend's conversation.
+      allow get: if isValidId(friendUid) && (isOwner(friendUid) || isAdmin());
+
+      // Only Zablon (admin) can list all friends' conversations.
+      allow list: if isBootstrappedAdmin();
+
+      // A friend creates their own private conversation when they first join.
+      allow create: if isValidId(friendUid)
+        && isOwner(friendUid)
+        && isValidConversation(incoming(), friendUid)
+        && incoming().lastMessageSender == 'none'
+        && incoming().lastMessageText == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Controlled updates: friend can update their name or last-message preview;
+      // Zablon (admin) can update last-message preview when replying.
+      allow update: if isValidId(friendUid)
+        && isVerifiedUser()
+        && isValidConversation(incoming(), friendUid)
+        && incoming().friendUid == existing().friendUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(friendUid) && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['friendName', 'updatedAt'])
+              ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastMessageSender', 'updatedAt'])
+                && incoming().lastMessageSender == 'friend'
+              )
+              ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['friendName', 'lastMessageText', 'lastMessageSender', 'updatedAt'])
+                && incoming().lastMessageSender == 'friend'
+              )
+            )
+          )
+          ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastMessageSender', 'updatedAt']) &&
+            incoming().lastMessageSender == 'admin'
+          )
+        );
+
+      // Conversations cannot be deleted from the browser.
+      allow delete: if false;
+
+      // -----------------------------------------------------------------------
+      // Subcollection Rules: /conversations/{friendUid}/messages/{messageId}
+      // Stores the real-time chat messages for one friend's conversation.
+      // -----------------------------------------------------------------------
+      match /messages/{messageId} {
+        // Only the owning friend or Zablon can read a message.
+        allow get: if isValidId(friendUid)
+          && isValidId(messageId)
+          && (isOwner(friendUid) || isAdmin());
+
+        // Only the owning friend or Zablon can list messages in this conversation.
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          (request.auth.uid == friendUid && resource.data.friendUid == request.auth.uid)
+        );
+
+        // Sending a message must:
+        // 1. Pass all schema and size checks
+        // 2. Belong to an existing conversation
+        // 3. Update the parent conversation's updatedAt in the same batch
+        // 4. Match senderRole ('friend' for friends, 'admin' for Zablon)
+        allow create: if isValidId(friendUid)
+          && isValidId(messageId)
+          && isVerifiedUser()
+          && isValidMessage(incoming(), friendUid)
+          && exists(/databases/$(database)/documents/conversations/$(friendUid))
+          && getAfter(/databases/$(database)/documents/conversations/$(friendUid)).data.updatedAt == request.time
+          && (
+            (isOwner(friendUid) && incoming().senderRole == 'friend')
+            ||
+            (isAdmin() && incoming().senderRole == 'admin')
+          );
+
+        // Messages cannot be edited or deleted after sending.
+        allow update, delete: if false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules: /admins/{adminUid}
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isBootstrappedAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(adminUid)
+        && isBootstrappedAdmin()
+        && isValidAdminUser(incoming(), adminUid);
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isBootstrappedAdmin();
+    }
+  }
+}

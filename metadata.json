@@ -1,0 +1,6 @@
+{
+  "name": "Zablon Chat",
+  "description": "A private real-time chat web app where friends connect one-on-one with Zablon.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
