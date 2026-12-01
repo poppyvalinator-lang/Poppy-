@@ -36,6 +36,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // True for a friend signed in anonymously (with name + shared password)
+    // or with a verified account.
+    function isFriendSession() {
+      return isSignedIn() && (
+        request.auth.token.firebase.sign_in_provider == 'anonymous' ||
+        request.auth.token.email_verified == true
+      );
+    }
+
     // Checks if the signed-in user is Zablon (the owner/admin) by verified email.
     function isBootstrappedAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'kirimisavlon@gmail.com';
@@ -49,9 +58,9 @@ service cloud.firestore {
       );
     }
 
-    // True if the signed-in user owns this friend conversation ID.
+    // True if the signed-in friend owns this conversation ID.
     function isOwner(uid) {
-      return isVerifiedUser() && request.auth.uid == uid;
+      return isFriendSession() && request.auth.uid == uid;
     }
 
     // Checks that a Conversation document has only the expected fields and valid types.
@@ -155,7 +164,7 @@ service cloud.firestore {
       // Controlled updates: friend can update their name or last-message preview;
       // Zablon (admin) can update last-message preview when replying.
       allow update: if isValidId(friendUid)
-        && isVerifiedUser()
+        && isFriendSession()
         && isValidConversation(incoming(), friendUid)
         && incoming().friendUid == existing().friendUid
         && incoming().createdAt == existing().createdAt
@@ -198,9 +207,10 @@ service cloud.firestore {
           && (isOwner(friendUid) || isAdmin());
 
         // Only the owning friend or Zablon can list messages in this conversation.
-        allow list: if isVerifiedUser() && (
-          isBootstrappedAdmin() ||
-          (request.auth.uid == friendUid && resource.data.friendUid == request.auth.uid)
+        allow list: if isBootstrappedAdmin() || (
+          isFriendSession() &&
+          request.auth.uid == friendUid &&
+          resource.data.friendUid == request.auth.uid
         );
 
         // Sending a message must:
@@ -210,7 +220,7 @@ service cloud.firestore {
         // 4. Match senderRole ('friend' for friends, 'admin' for Zablon)
         allow create: if isValidId(friendUid)
           && isValidId(messageId)
-          && isVerifiedUser()
+          && isFriendSession()
           && isValidMessage(incoming(), friendUid)
           && exists(/databases/$(database)/documents/conversations/$(friendUid))
           && getAfter(/databases/$(database)/documents/conversations/$(friendUid)).data.updatedAt == request.time

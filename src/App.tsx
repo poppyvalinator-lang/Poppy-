@@ -48,10 +48,14 @@ export default function App() {
     void loadPasswordStatus();
   }, []);
 
-  // Signs out of both the in-memory app session and Firebase Auth.
+  // Clears the active session. Friends keep their device's anonymous chat ID
+  // so logging back in later restores their conversation with Zablon.
   async function handleSignOut() {
+    const currentRole = session?.role;
     setSession(null);
-    await signOut(auth);
+    if (currentRole === 'admin') {
+      await signOut(auth);
+    }
   }
 
   // Wait briefly while initial auth and server status load.

@@ -51,8 +51,16 @@ npm run dev
 
 Open `http://localhost:3000` in your browser.
 
-- **Friends** choose **Friend Login**, enter their name and the shared friend password (`FRIEND_PASSWORD`), and connect with Google so their private conversation is locked to their own account.
+- **Friends** choose **Friend Login**, enter their name and the shared friend password (`FRIEND_PASSWORD`), and jump straight into their private chat with Zablon (no Google account needed).
 - **Zablon (Owner)** chooses **Zablon (Admin)**, enters `ADMIN_PASSWORD`, and signs in with the owner Google account (`kirimisavlon@gmail.com`) to see every friend's conversation.
+
+## 2b. Enable Anonymous Sign-In in Firebase Console (One-Time Step)
+
+Because friends only enter their name and the shared password (without needing a Google account), turn on **Anonymous** sign-in once in your Firebase Console:
+
+1. Open [Firebase Console](https://console.firebase.google.com/) and select your project.
+2. Go to **Authentication** -> **Sign-in method**.
+3. Click **Add new provider** -> **Anonymous** -> toggle **Enable** -> **Save**.
 
 ## 3. Deploy Firestore Security Rules
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { signInWithPopup, type User } from 'firebase/auth';
+import { signInAnonymously, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, ShieldCheck, User as UserIcon } from 'lucide-react';
 import {
@@ -60,6 +60,9 @@ export function LoginScreen({
   const [isResettingAdmin, setIsResettingAdmin] = useState(false);
   const [newAdminPassword, setNewAdminPassword] = useState('');
   const [showResetPassword, setShowResetPassword] = useState(false);
+
+  // Optional setup form toggle (never shown by default on app launch).
+  const [showSetupForm, setShowSetupForm] = useState(false);
 
   // Checks if the current Firebase Google user is allowed to open the Admin inbox.
   async function checkIsAdminUser(user: User): Promise<boolean> {
@@ -145,6 +148,7 @@ export function LoginScreen({
       }
       setSetupFriendPass('');
       setSetupAdminPass('');
+      setShowSetupForm(false);
       onPasswordsConfigured();
     } catch {
       setErrorMessage('Could not reach the server. Please try again.');
@@ -198,8 +202,36 @@ export function LoginScreen({
         token: data.token,
       };
 
-      // If already signed into Google, enter the chat immediately.
-      if (firebaseUser) {
+      // Friends log in directly with only their name + shared password (no Google account needed).
+      if (verifiedSession.role === 'friend') {
+        let friendUser = firebaseUser;
+        if (!friendUser || !friendUser.isAnonymous) {
+          if (friendUser) {
+            await signOut(auth);
+          }
+          try {
+            const anonCred = await signInAnonymously(auth);
+            friendUser = anonCred.user;
+          } catch (authErr) {
+            const errMsg = authErr instanceof Error ? authErr.message : '';
+            if (
+              errMsg.includes('operation-not-allowed') ||
+              errMsg.includes('admin-restricted-operation')
+            ) {
+              setErrorMessage(
+                'Anonymous sign-in is not turned on yet in Firebase Console. Enable Authentication -> Sign-in method -> Anonymous so friends can join without a Google account.'
+              );
+              return;
+            }
+            throw authErr;
+          }
+        }
+        await finalizeWithFirebaseUser(verifiedSession, friendUser);
+        return;
+      }
+
+      // Admin login: if already signed into Google, verify admin account right away.
+      if (firebaseUser && !firebaseUser.isAnonymous) {
         await finalizeWithFirebaseUser(verifiedSession, firebaseUser);
       } else {
         // Otherwise show Step 2 so Google's popup opens directly from a button click.
@@ -308,12 +340,12 @@ export function LoginScreen({
 
         {/* Main Card */}
         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs">
-          {!passwordsConfigured ? (
-            /* First-Time Setup Card (only appears if .env passwords are not configured yet) */
+          {showSetupForm && !passwordsConfigured ? (
+            /* Optional Password Setup Card (only opened if user explicitly clicks it) */
             <form onSubmit={handleSetupSubmit} className="space-y-5">
               <div>
                 <h2 className="font-display text-lg font-semibold text-slate-900">
-                  First-time password setup
+                  Set chat passwords
                 </h2>
                 <p className="mt-1 text-sm text-slate-600 leading-relaxed">
                   Set the shared password for your friends and your private admin password. You can also set{' '}
@@ -339,7 +371,7 @@ export function LoginScreen({
                   type="text"
                   value={setupFriendPass}
                   onChange={(e) => setSetupFriendPass(e.target.value)}
-                  placeholder="e.g. Zablon2026"
+                  placeholder="Enter shared friend password"
                   required
                   minLength={4}
                   maxLength={100}
@@ -371,6 +403,17 @@ export function LoginScreen({
               >
                 {isSubmitting ? 'Saving...' : 'Save Passwords'}
                 <ArrowRight className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSetupForm(false);
+                  setErrorMessage('');
+                }}
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors whitespace-nowrap"
+              >
+                Back to login
               </button>
             </form>
           ) : pendingSession ? (
@@ -608,7 +651,19 @@ export function LoginScreen({
               </form>
 
               {activeTab === 'admin' && !usingEnvPasswords && (
-                <div className="mt-4 text-center">
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                  {!passwordsConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSetupForm(true);
+                        setErrorMessage('');
+                      }}
+                      className="min-h-[40px] px-3 text-xs font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4"
+                    >
+                      Configure passwords
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
